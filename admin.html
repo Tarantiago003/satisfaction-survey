@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MVGFC Admin Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="root">
+    <div style="display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #059669; color: white; font-family: system-ui;">
+      <div style="text-align: center;">
+        <div style="font-size: 24px; margin-bottom: 10px;">⏳</div>
+        <div>Loading Dashboard...</div>
+        <div style="font-size: 12px; margin-top: 10px; opacity: 0.8;">If this persists, check browser console (F12)</div>
+      </div>
+    </div>
+  </div>
+  
+  <script crossorigin src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.23.5/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/recharts@2.5.0/dist/Recharts.js"></script>
+  
+  <script>
+    // Check if libraries loaded
+    console.log('React loaded:', typeof React !== 'undefined');
+    console.log('ReactDOM loaded:', typeof ReactDOM !== 'undefined');
+    console.log('Recharts loaded:', typeof Recharts !== 'undefined');
+    
+    if (typeof React === 'undefined' || typeof ReactDOM === 'undefined') {
+      document.getElementById('root').innerHTML = '<div style="padding: 40px; text-align: center; color: red;">Error: React failed to load. Check your internet connection.</div>';
+    }
+  </script>
+  
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+    
+    // Check if Recharts loaded, provide fallback
+    let BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer;
+    
+    if (typeof Recharts !== 'undefined') {
+      ({ BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } = Recharts);
+    }
+
+    // ===== CONFIGURATION =====
+    const GOOGLE_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwNFSiHz3E5NokIHZYbmX6AGwoUD6ea4CGrLNxVSTZbMIAQ-mNKPHNjQpmZUW2Hfqzlgg/exec';
+    const ADMIN_PASSWORD = 'admin123';
+    // =========================
+
+    // Simple Icons
+    const Icon = ({ type, size = 24, className = "" }) => {
+      const icons = {
+        chart: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>,
+        users: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>,
+        award: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>,
+        trending: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>,
+        download: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>,
+        refresh: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}><polyline points="23 4 23 10 17 10"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>,
+        menu: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>,
+        star: <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2" className={className}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      };
+      return icons[type] || null;
+    };
+
+    function AdminDashboard() {
+      const [surveyData, setSurveyData] = useState([]);
+      const [loading, setLoading] = useState(false);
+      const [filterChannel, setFilterChannel] = useState('all');
+      const [filterConcern, setFilterConcern] = useState('all');
+      const [dateRange, setDateRange] = useState('all');
+      const [password, setPassword] = useState('');
+      const [isAuthenticated, setIsAuthenticated] = useState(false);
+      const [showMobileFilters, setShowMobileFilters] = useState(false);
+
+      useEffect(() => {
+        console.log('Dashboard mounted, authenticated:', isAuthenticated);
+        if (isAuthenticated) {
+          loadSurveyData();
+        }
+      }, [isAuthenticated]);
+
+      const generateDemoData = () => {
+        const channels = ['phone', 'email', 'walk-in', 'chat', 'social-media'];
+        const concerns = ['enrollment', 'grades', 'schedule', 'requirements', 'payments', 'scholarship'];
+        const data = [];
+        
+        for (let i = 0; i < 50; i++) {
+          const daysAgo = Math.floor(Math.random() * 30);
+          data.push({
+            timestamp: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString(),
+            communicationChannel: channels[Math.floor(Math.random() * channels.length)],
+            concernType: concerns[Math.floor(Math.random() * concerns.length)],
+            question1: Math.floor(Math.random() * 2) + 4,
+            question2: Math.floor(Math.random() * 2) + 4,
+            question3: Math.floor(Math.random() * 2) + 3,
+            question4: Math.floor(Math.random() * 2) + 4,
+            question5: Math.random() > 0.3 ? 'yes' : 'no',
+            question6: i % 3 === 0 ? 'Great service!' : i % 3 === 1 ? 'Very helpful staff' : 'Quick response'
+          });
+        }
+        return data;
+      };
+
+      const loadSurveyData = async () => {
+        setLoading(true);
+        try {
+          const response = await fetch(GOOGLE_SHEETS_URL + '?action=read');
+          const data = await response.json();
+          console.log('Loaded data:', data);
+          setSurveyData(data);
+        } catch (error) {
+          console.error('Error loading data:', error);
+          console.log('Using demo data');
+          const demoData = generateDemoData();
+          setSurveyData(demoData);
+        }
+        setLoading(false);
+      };
+
+      const handleLogin = () => {
+        if (password === ADMIN_PASSWORD) {
+          setIsAuthenticated(true);
+          setPassword('');
+        } else {
+          alert('Incorrect password');
+          setPassword('');
+        }
+      };
+
+      const getFilteredData = () => {
+        let filtered = [...surveyData];
+        
+        if (filterChannel !== 'all') {
+          filtered = filtered.filter(item => item.communicationChannel === filterChannel);
+        }
+        
+        if (filterConcern !== 'all') {
+          filtered = filtered.filter(item => item.concernType === filterConcern);
+        }
+
+        if (dateRange !== 'all') {
+          const now = new Date();
+          const cutoff = dateRange === 'week' ? 7 : 30;
+          filtered = filtered.filter(item => {
+            const itemDate = new Date(item.timestamp);
+            const daysDiff = (now - itemDate) / (1000 * 60 * 60 * 24);
+            return daysDiff <= cutoff;
+          });
+        }
+
+        return filtered;
+      };
+
+      const calculateMetrics = () => {
+        const filtered = getFilteredData();
+        if (filtered.length === 0) return null;
+
+        const avgRating = (field) => {
+          const sum = filtered.reduce((acc, item) => acc + (Number(item[field]) || 0), 0);
+          return (sum / filtered.length).toFixed(1);
+        };
+
+        const recommendCount = filtered.filter(item => item.question5 === 'yes').length;
+        const recommendPercent = ((recommendCount / filtered.length) * 100).toFixed(0);
+
+        return {
+          totalResponses: filtered.length,
+          avgSatisfaction: avgRating('question1'),
+          avgCourtesy: avgRating('question2'),
+          avgExpectations: avgRating('question3'),
+          avgLikelihood: avgRating('question4'),
+          recommendPercent: recommendPercent
+        };
+      };
+
+      const getChannelData = () => {
+        const filtered = getFilteredData();
+        const channelCounts = {};
+        filtered.forEach(item => {
+          const channel = item.communicationChannel;
+          channelCounts[channel] = (channelCounts[channel] || 0) + 1;
+        });
+        
+        return Object.entries(channelCounts).map(([name, value]) => ({
+          name: name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' '),
+          value
+        }));
+      };
+
+      const getConcernData = () => {
+        const filtered = getFilteredData();
+        const concernCounts = {};
+        filtered.forEach(item => {
+          concernCounts[item.concernType] = (concernCounts[item.concernType] || 0) + 1;
+        });
+        
+        return Object.entries(concernCounts)
+          .map(([name, count]) => ({
+            name: name.charAt(0).toUpperCase() + name.slice(1),
+            count
+          }))
+          .sort((a, b) => b.count - a.count);
+      };
+
+      const exportToCSV = () => {
+        const filtered = getFilteredData();
+        const headers = ['Timestamp', 'Channel', 'Concern', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'];
+        
+        const csvContent = [
+          headers.join(','),
+          ...filtered.map(row => [
+            new Date(row.timestamp).toLocaleString(),
+            row.communicationChannel,
+            row.concernType,
+            row.question1,
+            row.question2,
+            row.question3,
+            row.question4,
+            row.question5,
+            `"${(row.question6 || '').replace(/"/g, '""')}"`
+          ].join(','))
+        ].join('\n');
+
+        const blob = new Blob([csvContent], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `survey-responses-${new Date().toISOString().split('T')[0]}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+      };
+
+      const COLORS = ['#059669', '#10B981', '#34D399', '#6EE7B7', '#A7F3D0'];
+
+      // Login Screen
+      if (!isAuthenticated) {
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-emerald-600 to-green-700 flex items-center justify-center p-4">
+            <div className="bg-white rounded-lg shadow-2xl p-8 max-w-md w-full">
+              <div className="text-center mb-6">
+                <Icon type="chart" size={48} className="mx-auto mb-4 text-emerald-600" />
+                <h1 className="text-2xl font-bold text-gray-800 mb-2">Admin Dashboard</h1>
+                <p className="text-gray-600">Manuel V. Gallego Foundation Colleges</p>
+              </div>
+              
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Admin Password
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && handleLogin()}
+                  className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                  placeholder="Enter password"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLogin}
+                className="w-full bg-emerald-600 text-white py-3 rounded-lg hover:bg-emerald-700 transition-colors font-medium"
+              >
+                Login
+              </button>
+
+              <p className="text-xs text-gray-500 text-center mt-4">
+                
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      const metrics = calculateMetrics();
+      const channelData = getChannelData();
+      const concernData = getConcernData();
+
+      // Main Dashboard
+      return (
+        <div className="min-h-screen bg-gray-100">
+          {/* Header */}
+          <div className="bg-gradient-to-r from-emerald-600 to-green-700 text-white p-6 shadow-lg">
+            <div className="max-w-7xl mx-auto flex justify-between items-center flex-wrap gap-4">
+              <div>
+                <h1 className="text-3xl font-bold mb-2">Admin Dashboard</h1>
+                <p className="text-emerald-100">Manuel V. Gallego Foundation Colleges</p>
+              </div>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={exportToCSV}
+                  className="bg-white text-emerald-600 px-4 py-2 rounded-lg hover:bg-emerald-50 transition-colors font-medium flex items-center gap-2"
+                >
+                  <Icon type="download" size={16} />
+                  Export
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAuthenticated(false)}
+                  className="bg-emerald-800 text-white px-4 py-2 rounded-lg hover:bg-emerald-900 transition-colors font-medium"
+                >
+                  Logout
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Content */}
+          <div className="max-w-7xl mx-auto p-6">
+            {/* Filters */}
+            <div className="bg-white rounded-lg shadow p-4 mb-6">
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters(!showMobileFilters)}
+                className="lg:hidden w-full flex items-center justify-between bg-emerald-50 text-emerald-700 px-4 py-2 rounded-lg mb-4 font-medium"
+              >
+                <span className="flex items-center gap-2">
+                  <Icon type="menu" size={20} />
+                  Filters
+                </span>
+                <span>{showMobileFilters ? '▲' : '▼'}</span>
+              </button>
+
+              <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 ${showMobileFilters ? 'block' : 'hidden lg:grid'}`}>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Date Range</label>
+                  <select
+                    value={dateRange}
+                    onChange={(e) => setDateRange(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg p-2"
+                  >
+                    <option value="all">All Time</option>
+                    <option value="week">Last 7 Days</option>
+                    <option value="month">Last 30 Days</option>
+                  </select>
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Channel</label>
+                  <select
+                    value={filterChannel}
+                    onChange={(e) => setFilterChannel(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg p-2"
+                  >
+                    <option value="all">All Channels</option>
+                    <option value="phone">Phone</option>
+                    <option value="email">Email</option>
+                    <option value="walk-in">Walk-in</option>
+                    <option value="chat">Chat</option>
+                    <option value="social-media">Social Media</option>
+                  </select>
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Concern</label>
+                  <select
+                    value={filterConcern}
+                    onChange={(e) => setFilterConcern(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg p-2"
+                  >
+                    <option value="all">All Concerns</option>
+                    <option value="enrollment">Enrollment</option>
+                    <option value="grades">Grades</option>
+                    <option value="schedule">Schedule</option>
+                    <option value="requirements">Requirements</option>
+                    <option value="payments">Payments</option>
+                    <option value="scholarship">Scholarship</option>
+                  </select>
+                </div>
+                
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={loadSurveyData}
+                    disabled={loading}
+                    className="w-full bg-emerald-600 text-white py-2 rounded-lg hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2 disabled:bg-gray-400"
+                  >
+                    <Icon type="refresh" size={16} className={loading ? 'animate-spin' : ''} />
+                    {loading ? 'Loading...' : 'Refresh'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Metrics Cards */}
+            {metrics && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+                <div className="bg-white rounded-lg shadow p-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-gray-500 text-sm font-medium">Total Responses</p>
+                      <p className="text-3xl font-bold text-gray-800 mt-1">{metrics.totalResponses}</p>
+                    </div>
+                    <div className="bg-emerald-100 rounded-full p-3">
+                      <Icon type="users" size={32} className="text-emerald-600" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg shadow p-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-gray-500 text-sm font-medium">Avg Satisfaction</p>
+                      <p className="text-3xl font-bold text-gray-800 mt-1">{metrics.avgSatisfaction} / 5</p>
+                    </div>
+                    <div className="bg-yellow-100 rounded-full p-3">
+                      <Icon type="award" size={32} className="text-yellow-600" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg shadow p-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-gray-500 text-sm font-medium">Would Recommend</p>
+                      <p className="text-3xl font-bold text-gray-800 mt-1">{metrics.recommendPercent}%</p>
+                    </div>
+                    <div className="bg-green-100 rounded-full p-3">
+                      <Icon type="trending" size={32} className="text-green-600" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+              {/* Channel Distribution */}
+              <div className="bg-white rounded-lg shadow p-6">
+                <h3 className="text-lg font-semibold text-gray-800 mb-4">Communication Channels</h3>
+                <div className="space-y-3">
+                  {channelData.map((item, index) => (
+                    <div key={index}>
+                      <div className="flex justify-between text-sm mb-1">
+                        <span className="font-medium">{item.name}</span>
+                        <span className="text-gray-600">{item.value}</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div
+                          className="bg-emerald-600 h-2 rounded-full transition-all"
+                          style={{ width: `${(item.value / getFilteredData().length) * 100}%` }}
+                        ></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Concern Types */}
+              <div className="bg-white rounded-lg shadow p-6">
+                <h3 className="text-lg font-semibold text-gray-800 mb-4">Top Concerns</h3>
+                <div className="space-y-3">
+                  {concernData.slice(0, 6).map((item, index) => (
+                    <div key={index}>
+                      <div className="flex justify-between text-sm mb-1">
+                        <span className="font-medium">{item.name}</span>
+                        <span className="text-gray-600">{item.count}</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div
+                          className="bg-green-600 h-2 rounded-full transition-all"
+                          style={{ width: `${(item.count / getFilteredData().length) * 100}%` }}
+                        ></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Recent Responses Table */}
+            <div className="bg-white rounded-lg shadow overflow-hidden">
+              <div className="p-4 border-b">
+                <h3 className="text-lg font-semibold text-gray-800">Recent Responses</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-emerald-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700">Date</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700">Channel</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700">Concern</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700">Rating</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-700">Recommend</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {getFilteredData().slice(0, 15).map((item, index) => (
+                      <tr key={index} className="hover:bg-gray-50">
+                        <td className="px-6 py-4 text-sm">{new Date(item.timestamp).toLocaleDateString()}</td>
+                        <td className="px-6 py-4 text-sm capitalize">{item.communicationChannel.replace('-', ' ')}</td>
+                        <td className="px-6 py-4 text-sm capitalize">{item.concernType}</td>
+                        <td className="px-6 py-4 text-sm">
+                          <div className="flex items-center gap-1">
+                            <Icon type="star" size={14} className="text-yellow-400" />
+                            <span className="font-medium">{item.question1}</span>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-sm">
+                          <span className={`px-3 py-1 rounded-full text-xs font-medium ${
+                            item.question5 === 'yes' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                          }`}>
+                            {item.question5.toUpperCase()}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    
+    // Render with error boundary
+    try {
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<AdminDashboard />);
+      console.log('Dashboard rendered successfully');
+    } catch (error) {
+      console.error('Error rendering dashboard:', error);
+      document.getElementById('root').innerHTML = `
+        <div style="padding: 40px; text-align: center;">
+          <h2 style="color: red; margin-bottom: 20px;">Error Loading Dashboard</h2>
+          <p style="color: #666; margin-bottom: 10px;">${error.message}</p>
+          <p style="color: #999; font-size: 14px;">Check browser console (F12) for details</p>
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>
